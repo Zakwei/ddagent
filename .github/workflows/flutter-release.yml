@@ -120,7 +120,7 @@ jobs:
         shell: bash
         run: |
           git fetch origin main --depth=1
-          git checkout FETCH_HEAD -- packaging
+          git checkout FETCH_HEAD -- packaging ../.github/scripts
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.5'
@@ -131,6 +131,18 @@ jobs:
         shell: pwsh
         run: |
           flutter build windows --release
+      # Authenticode signature with the company certificate (Azure Artifact Signing, as in Statusnik):
+      # the app exe before the zip and the installer that contain it, then the installer itself.
+      - name: Sign ddagent_app.exe
+        shell: pwsh
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: ../.github/scripts/podpisz.ps1 build/windows/x64/runner/Release/ddagent_app.exe
+      - name: Zip
+        shell: pwsh
+        run: |
           New-Item -ItemType Directory -Force -Path ../release/flutter | Out-Null
           Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "../release/flutter/ddagent-flutter-windows-x64-$env:VERSION.zip"
       - name: Inno Setup installer
@@ -140,6 +152,13 @@ jobs:
           $verNoV = "$env:VERSION" -replace '^v',''
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$verNoV" "/DVerTag=$env:VERSION" packaging\windows\installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Sign installer
+        shell: pwsh
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: ../.github/scripts/podpisz.ps1 "../release/flutter/ddagent-flutter-windows-x64-$env:VERSION-setup.exe"
       - uses: ./.github/actions/flutter-publish
         if: inputs.version == ''
         with:
